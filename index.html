@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>サニーガーデン損益シミュレーター</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif; background-color: #f4f7f9; padding: 20px; line-height: 1.6; }
+        .container { max-width: 950px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+        h1 { color: #004098; text-align: center; border-bottom: 2px solid #004098; padding-bottom: 10px; margin-bottom: 25px; }
+        
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+        .input-card { background: #ffffff; padding: 20px; border-radius: 8px; border: 1px solid #e0e0e0; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        label { display: block; margin-bottom: 8px; font-weight: bold; font-size: 0.9em; color: #444; }
+        input { width: 100%; padding: 12px; margin-bottom: 15px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; font-size: 1.1em; background-color: #fafafa; }
+        input:focus { border-color: #004098; outline: none; background-color: #fff; }
+        
+        .usd-info { background: #fff9db; padding: 15px; border-radius: 6px; border-left: 5px solid #fcc419; margin-bottom: 10px; font-weight: bold; font-size: 1.2em; text-align: center; }
+
+        .chart-section { margin: 30px 0; }
+        .chart-container { position: relative; height: 400px; width: 100%; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 0.95em; background: white; }
+        th, td { border: 1px solid #eee; padding: 12px; text-align: right; }
+        th { background-color: #004098; color: white; text-align: center; position: sticky; top: 0; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+        tr:hover { background-color: #f1f4f9; }
+        .profit-plus { color: #e03131; font-weight: bold; }
+        .profit-minus { color: #1971c2; font-weight: bold; }
+        .unit { font-size: 0.8em; color: #666; margin-left: 2px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>サニーガーデン損益シミュレーター</h1>
+
+    <div class="grid">
+        <div class="input-card">
+            <label>① 投資元本 (日本円)</label>
+            <input type="number" id="jpy_start_input" value="10000000" step="10000" oninput="updateAll()">
+            
+            <label>② 契約時為替レート (1ドル＝〇〇円)</label>
+            <input type="number" id="rate_start" value="150" step="0.1" oninput="updateAll()">
+
+            <div class="usd-info">
+                運用開始額: <span id="usd_amount_display">0</span> <span style="font-size:0.7em">USドル</span>
+            </div>
+        </div>
+
+        <div class="input-card">
+            <label>③ 積立利率 (10年固定 年利 %)</label>
+            <input type="number" id="annual_rate" value="4.0" step="0.1" oninput="updateAll()">
+            
+            <label>④ 10年後満期時レート (出口のレート)</label>
+            <input type="number" id="rate_end" value="130" step="0.1" oninput="updateAll()">
+        </div>
+    </div>
+
+    <div class="chart-section">
+        <h3 style="text-align: center; color: #555;">分配金受取レートによるトータル損益（万円）</h3>
+        <div class="chart-container">
+            <canvas id="myChart"></canvas>
+        </div>
+    </div>
+
+    <table id="resultTable">
+        <thead>
+            <tr>
+                <th>分配金 平均レート</th>
+                <th>分配金合計 (円)</th>
+                <th>満期受取額 (円)</th>
+                <th>総受取額 (円)</th>
+                <th>トータル損益 (円)</th>
+            </tr>
+        </thead>
+        <tbody>
+            </tbody>
+    </table>
+</div>
+
+<script>
+let myChart;
+
+function updateAll() {
+    const jpyStartInput = parseFloat(document.getElementById('jpy_start_input').value) || 0;
+    const rateStart = parseFloat(document.getElementById('rate_start').value) || 1;
+    const annualRate = parseFloat(document.getElementById('annual_rate').value) / 100 || 0;
+    const rateEnd = parseFloat(document.getElementById('rate_end').value) || 0;
+
+    // 運用開始ドルの計算
+    const usdAmount = jpyStartInput / rateStart;
+    // ドル額にカンマを表示
+    document.getElementById('usd_amount_display').innerText = Math.round(usdAmount).toLocaleString();
+
+    // 10年間の総利息（ドル）
+    const totalDistUsd = (usdAmount * annualRate) * 10;
+    // 10年後の元本（円）
+    const finalPrincipalJpy = usdAmount * rateEnd;
+
+    // 感応度分析用のレート（80円〜180円）
+    const rates = [80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180];
+    const tableBody = document.querySelector('#resultTable tbody');
+    tableBody.innerHTML = '';
+
+    const chartLabels = [];
+    const profitData = [];
+
+    rates.forEach(r => {
+        const distJpy = totalDistUsd * r;
+        const totalJpy = distJpy + finalPrincipalJpy;
+        const profit = totalJpy - jpyStartInput;
+
+        // 表の数値をすべてカンマ区切り（toLocaleString）にして表示
+        const row = `<tr>
+            <td style="text-align:center">1ドル = ${r}円</td>
+            <td>${Math.round(distJpy).toLocaleString()}<span class="unit">円</span></td>
+            <td>${Math.round(finalPrincipalJpy).toLocaleString()}<span class="unit">円</span></td>
+            <td>${Math.round(totalJpy).toLocaleString()}<span class="unit">円</span></td>
+            <td class="${profit >= 0 ? 'profit-plus' : 'profit-minus'}">
+                ${profit >= 0 ? '+' : ''}${Math.round(profit).toLocaleString()}<span class="unit">円</span>
+            </td>
+        </tr>`;
+        tableBody.innerHTML += row;
+
+        chartLabels.push(r + "円");
+        profitData.push(Math.round(profit / 10000)); // グラフ用（万円単位）
+    });
+
+    updateChart(chartLabels, profitData);
+}
+
+function updateChart(labels, data) {
+    const ctx = document.getElementById('myChart').getContext('2d');
+    if (myChart) { myChart.destroy(); }
+
+    myChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: '損益額 (万円)',
+                data: data,
+                borderColor: '#004098',
+                backgroundColor: 'rgba(0, 64, 152, 0.1)',
+                fill: true,
+                tension: 0.3,
+                pointRadius: 6,
+                pointBackgroundColor: data.map(v => v >= 0 ? '#e03131' : '#1971c2'),
+                borderWidth: 3
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: {
+                    title: { display: true, text: '万円' },
+                    grid: {
+                        color: function(context) {
+                            if (context.tick.value === 0) return '#ff0000';
+                            return '#e0e0e0';
+                        },
+                        lineWidth: function(context) {
+                            if (context.tick.value === 0) return 2;
+                            return 1;
+                        }
+                    }
+                },
+                x: { title: { display: true, text: '分配金受取時の平均為替レート' } }
+            }
+        }
+    });
+}
+
+// ページ読み込み時に計算実行
+updateAll();
+</script>
+
+</body>
+</html>
